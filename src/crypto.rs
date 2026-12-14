@@ -71,8 +71,13 @@ pub fn parse_handshake(init: &[u8], secret: &[u8; 16]) -> Option<ClientHandshake
     if init.len() < HANDSHAKE_LEN {
         return None;
     }
-    let dec_prekey: [u8; 32] = init[SKIP_LEN..SKIP_LEN + PREKEY_LEN].try_into().ok()?;
-    let dec_iv: [u8; 16] = init[SKIP_LEN + PREKEY_LEN..HANDSHAKE_LEN].try_into().ok()?;
+    let dec_prekey: [u8; 32] = init[SKIP_LEN..SKIP_LEN + PREKEY_LEN]
+        .try_into()
+        .ok()?;
+    // IV — это байты 40..56 (a PREKEY_LEN после prekey), а не до конца init!
+    let dec_iv: [u8; 16] = init[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN]
+        .try_into()
+        .ok()?;
 
     let dec_key = sha256_concat(&dec_prekey, secret);
     let mut buf = init[..HANDSHAKE_LEN].to_vec();
@@ -94,8 +99,33 @@ pub fn parse_handshake(init: &[u8], secret: &[u8; 16]) -> Option<ClientHandshake
         dc,
         is_media,
         proto_int,
-        dec_prekey_iv: init[SKIP_LEN..HANDSHAKE_LEN].try_into().ok()?,
+        dec_prekey_iv: init[SKIP_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN]
+            .try_into()
+            .ok()?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Кросс-тест против стандартной реализации (Python cryptography, AES-256-CTR):
+    /// клиентский obfs2 init с открытыми prekey/iv и зашифрованным хвостом.
+    #[test]
+    fn parses_standard_client_init() {
+        let secret: [u8; 16] = [
+            0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+            0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
+        ];
+        let init = hex::decode(
+            "0000000000000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000102030405060708090a0b0c0d0e0f7e8b5a02487d838c",
+        )
+        .unwrap();
+        let hs = parse_handshake(&init, &secret)
+            .expect("standard obfs2 init must parse");
+        assert_eq!(hs.dc, 2);
+        assert!(!hs.is_media);
+    }
 }
 
 /// Генерация 64-байтового relay_init для upstream (kws-сервера Telegram).
@@ -117,7 +147,9 @@ pub fn generate_relay_init(proto_tag: [u8; 4], dc_idx: i16) -> [u8; 64] {
         }
 
         let enc_key: [u8; 32] = rnd[SKIP_LEN..SKIP_LEN + PREKEY_LEN].try_into().unwrap();
-        let enc_iv: [u8; 16] = rnd[SKIP_LEN + PREKEY_LEN..HANDSHAKE_LEN].try_into().unwrap();
+        let enc_iv: [u8; 16] = rnd[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN]
+            .try_into()
+            .unwrap();
 
         // keystream_probe = encrypted_full (keystream с нуля по всем 64 байтам)
         let mut enc = aes256_ctr(&enc_key, &enc_iv);
@@ -173,7 +205,9 @@ pub fn build_crypto_ctx(
 
     // Сторона Telegram: «сырой» obfs2 из relay_init (без хэша секрета).
     let tg_enc_key: [u8; 32] = relay_init[SKIP_LEN..SKIP_LEN + PREKEY_LEN].try_into().unwrap();
-    let tg_enc_iv: [u8; 16] = relay_init[SKIP_LEN + PREKEY_LEN..HANDSHAKE_LEN].try_into().unwrap();
+    let tg_enc_iv: [u8; 16] = relay_init[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN]
+        .try_into()
+        .unwrap();
     let mut tg_enc = aes256_ctr(&tg_enc_key, &tg_enc_iv);
 
     let mut rev2 = [0u8; 48];
