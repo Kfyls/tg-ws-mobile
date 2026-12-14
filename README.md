@@ -43,10 +43,41 @@ Windows, iOS): см. `scripts/build-all.sh` и `.github/workflows/release.yml`.
 Релиз-пайплайн по тегу `v*` собирает всё и публикует в GitHub Releases:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
-## Запуск на Android (Termux)
+### Артефакты релиза
+
+| Файл | Платформа |
+|---|---|
+| `tg-ws-mobile_android.apk` | **Android — готовое приложение** (установка без root/Termux) |
+| `tg-ws-mobile_lnx_amd64` | Linux, «голый» бинарник |
+| `tg-ws-mobile_linux_amd64.deb` | Linux (Debian/Ubuntu), с systemd-юнитом |
+| `tg-ws-mobile_linux_amd64.rpm` | Linux (RHEL/Fedora), с systemd-юнитом |
+| `tg-ws-mobile_macos_universal.dmg` | macOS (universal: arm64 + x86_64) |
+| `tg-ws-mobile_windows_amd64.exe` | Windows 64-bit |
+| `tg-ws-mobile_windows_386.exe` | Windows 32-bit |
+| `tg-ws-mobile_ios_*.tar.gz` | iOS (ядра; см. раздел «iOS») |
+| Source code (zip/tar.gz) | GitHub добавляет автоматически |
+
+## Android: APK (без Termux)
+
+Скачайте `tg-ws-mobile_android.apk` с релиза и установите (разрешив
+установку из неизвестных источников). В приложении:
+
+1. Нажмите **«Запустить»** — прокси стартует на `127.0.0.1:1443`,
+   ключ появится в постоянном уведомлении и на главном экране.
+2. В Telegram: Настройки → Прокси → Добавить прокси → MTProto,
+   сервер `127.0.0.1`, порт `1443`, ключ из уведомления.
+3. Прокси работает как foreground-сервис и спит вместе с телефоном
+   (Doze не будит процесс — wake-ups только при реальной активности).
+
+APK собираются для arm64-v8a / armeabi-v7a / x86_64 (бинарники лежат
+в assets, приложение само выбирает нужную архитектуру). Подпись —
+debug-ключ CI; для раздачи через сторонние стороны переподпишите
+релизным ключом (`apksigner`).
+
+## Запуск на Android (Termux, альтернатива APK)
 
 ```bash
 # 1. Скачать бинарник
@@ -90,7 +121,7 @@ chmod +x ~/.termux/boot/tg-ws.sh
 На не-dжейлбрейк iPhone используйте прокси на роутере/другом устройстве и
 подключайтесь по Wi-Fi (`--host 0.0.0.0`).
 
-## Ограничения ядра v0.1.0
+## Ограничения ядра
 
 * FakeTLS/masking (`ee`-секрет) не реализован — используется `dd`-режим.
 * Нет Cloudflare fallback (cfproxy/worker) и прозрачного режима — только

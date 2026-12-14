@@ -1,0 +1,16 @@
+[Unit]
+Description=TG WS Mobile — battery-friendly Telegram proxy over WebSocket
+Documentation=https://github.com/Kfyls/tg-ws-mobile
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tg-ws-mobile --host 127.0.0.1 --port 1443
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

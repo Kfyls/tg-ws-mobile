@@ -17,21 +17,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # --- Android (cross + Docker NDK-образы) ---
-          - { target: aarch64-linux-android,   os: ubuntu-latest,  cross: true }
-          - { target: armv7-linux-androideabi, os: ubuntu-latest,  cross: true }
-          - { target: x86_64-linux-android,    os: ubuntu-latest,  cross: true }
-          - { target: i686-linux-android,      os: ubuntu-latest,  cross: true }
-          # --- Linux ---
-          - { target: x86_64-unknown-linux-gnu,  os: ubuntu-latest, cross: false }
-          - { target: aarch64-unknown-linux-gnu, os: ubuntu-latest, cross: true }
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, cross: true }
+          # --- Android: бинарники складываются в assets будущего APK ---
+          - { target: aarch64-linux-android,    os: ubuntu-latest, cross: true,  kind: android }
+          - { target: armv7-linux-androideabi,  os: ubuntu-latest, cross: true,  kind: android }
+          - { target: x86_64-linux-android,     os: ubuntu-latest, cross: true,  kind: android }
+          # --- Linux: «голый» бинарник для deb/rpm-пакетов ---
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-latest, cross: false, kind: lnx }
           # --- Windows ---
-          - { target: x86_64-pc-windows-msvc, os: windows-latest, cross: false }
-          # --- iOS (runner'ы macOS с Xcode SDK) ---
-          - { target: aarch64-apple-ios,     os: macos-latest, cross: false }
-          - { target: aarch64-apple-ios-sim, os: macos-latest, cross: false }
-          - { target: x86_64-apple-ios,      os: macos-latest, cross: false }
+          - { target: x86_64-pc-windows-msvc,   os: windows-latest, cross: false, kind: win64 }
+          - { target: i686-pc-windows-msvc,     os: windows-latest, cross: false, kind: win32 }
+          # --- macOS (desktop): два срезa для universal-сборки ---
+          - { target: aarch64-apple-darwin,     os: macos-latest, cross: false, kind: mac }
+          - { target: x86_64-apple-darwin,      os: macos-latest, cross: false, kind: mac }
+          # --- iOS ---
+          - { target: aarch64-apple-ios,        os: macos-latest, cross: false, kind: ios }
+          - { target: aarch64-apple-ios-sim,    os: macos-latest, cross: false, kind: ios }
+          - { target: x86_64-apple-ios,         os: macos-latest, cross: false, kind: ios }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -56,34 +57,168 @@ jobs:
         if: matrix.cross
         run: cross build --release --target ${{ matrix.target }}
 
-      - name: Package (unix)
-        if: runner.os != 'Windows'
+      - name: Collect and rename binary
+        shell: bash
         run: |
+          set -e
           mkdir -p dist
-          BIN=tg-ws-mobile-${{ matrix.target }}
-          cp target/${{ matrix.target }}/release/tg-ws-mobile "dist/$BIN"
-          tar -czf "dist/$BIN.tar.gz" -C dist "$BIN"
-          (cd dist && sha256sum "$BIN.tar.gz" > "$BIN.tar.gz.sha256")
-
-      - name: Package (windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          $bin = "tg-ws-mobile-${{ matrix.target }}.exe"
-          Copy-Item "target/${{ matrix.target }}/release/tg-ws-mobile.exe" "dist/$bin"
-          Compress-Archive -Path "dist/$bin" -DestinationPath "dist/$bin.zip"
-          $hash = (Get-FileHash "dist/$bin.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $bin.zip" | Out-File -Encoding ascii "dist/$bin.zip.sha256"
+          cp "target/${{ matrix.target }}/release/tg-ws-mobile" dist/ 2>/dev/null || \
+            cp "target/${{ matrix.target }}/release/tg-ws-mobile.exe" dist/
+          cd dist
+          case "${{ matrix.kind }}" in
+            android) mv tg-ws-mobile* "tg-ws-mobile-${{ matrix.target }}" ;;
+            lnx)     mv tg-ws-mobile* tg-ws-mobile_lnx_amd64 ;;
+            win64)   mv tg-ws-mobile* tg-ws-mobile_windows_amd64.exe ;;
+            win32)   mv tg-ws-mobile* tg-ws-mobile_windows_386.exe ;;
+            mac)     mv tg-ws-mobile* "tg-ws-mobile-${{ matrix.target }}" ;;
+            ios)     BIN="tg-ws-mobile-${{ matrix.target }}"; mv tg-ws-mobile* "$BIN";
+                     tar -czf "$BIN.tar.gz" "$BIN" ;;
+          esac
 
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.target }}
           path: dist/*
 
+  package-linux:
+    name: package linux (deb + rpm)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-x86_64-unknown-linux-gnu
+          path: dist
+
+      - name: Build .deb
+        run: |
+          set -e
+          VERSION="${GITHUB_REF_NAME#v}"
+          root=debroot
+          mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/lib/systemd/system"
+          cp dist/tg-ws-mobile_lnx_amd64 "$root/usr/bin/tg-ws-mobile"
+          chmod 755 "$root/usr/bin/tg-ws-mobile"
+          cp packaging/tg-ws-mobile.service "$root/lib/systemd/system/"
+          cat > "$root/DEBIAN/control" <<EOF
+          Package: tg-ws-mobile
+          Version: $VERSION
+          Section: net
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Kfyls <kfyls@users.noreply.github.com>
+          Description: Battery-friendly Telegram proxy over WebSocket (Rust)
+           Local MTProto-over-WebSocket proxy for Telegram. Sleeps with the
+           phone (no background timers), restores sessions instantly on wake.
+          EOF
+          sed -i 's/^          //' "$root/DEBIAN/control"
+          dpkg-deb --build "$root" "tg-ws-mobile_linux_amd64.deb"
+
+      - name: Build .rpm
+        run: |
+          set -e
+          VERSION="${GITHUB_REF_NAME#v}"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm
+          sudo gem install fpm --no-document
+          root=rpmroot
+          mkdir -p "$root/usr/bin" "$root/lib/systemd/system"
+          cp dist/tg-ws-mobile_lnx_amd64 "$root/usr/bin/tg-ws-mobile"
+          chmod 755 "$root/usr/bin/tg-ws-mobile"
+          cp packaging/tg-ws-mobile.service "$root/lib/systemd/system/"
+          fpm -s dir -t rpm -n tg-ws-mobile -v "$VERSION" --architecture amd64 \
+            --description "Battery-friendly Telegram proxy over WebSocket (Rust)" \
+            -C "$root" usr lib
+          mv tg-ws-mobile-*.rpm tg-ws-mobile_linux_amd64.rpm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-packages-linux
+          path: |
+            *.deb
+            *.rpm
+
+  package-macos:
+    name: package macos (universal dmg)
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*apple-darwin
+          merge-multiple: true
+          path: dist
+
+      - name: Build universal binary + dmg
+        run: |
+          set -e
+          mkdir -p universal
+          lipo -create \
+            dist/tg-ws-mobile-aarch64-apple-darwin \
+            dist/tg-ws-mobile-x86_64-apple-darwin \
+            -output universal/tg-ws-mobile
+          APP=TGWSProxy.app
+          mkdir -p "$APP/Contents/MacOS"
+          cp universal/tg-ws-mobile "$APP/Contents/MacOS/tg-ws-mobile"
+          cp packaging/Info.plist "$APP/Contents/Info.plist"
+          codesign --force --sign - "$APP"
+          hdiutil create -volname "TG WS Proxy" -srcfolder "$APP" -ov -format UDZO \
+            tg-ws-mobile_macos_universal.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-packages-macos
+          path: tg-ws-mobile_macos_universal.dmg
+
+  package-android:
+    name: package android (APK)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*linux-android
+          merge-multiple: true
+          path: dist
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Place native binaries into APK assets
+        run: |
+          set -e
+          A=android/app/src/main/assets
+          mkdir -p "$A/arm64-v8a" "$A/armeabi-v7a" "$A/x86_64"
+          cp dist/tg-ws-mobile-aarch64-linux-android    "$A/arm64-v8a/tg-ws-mobile"
+          cp dist/tg-ws-mobile-armv7-linux-androideabi  "$A/armeabi-v7a/tg-ws-mobile"
+          cp dist/tg-ws-mobile-x86_64-linux-android     "$A/x86_64/tg-ws-mobile"
+          chmod 755 "$A"/*/tg-ws-mobile
+
+      - name: Build debug-signed APK
+        run: |
+          set -e
+          curl -sLo /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.7-bin.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          /tmp/gradle-8.7/bin/gradle -p android --no-daemon assembleDebug
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk tg-ws-mobile_android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-packages-android
+          path: tg-ws-mobile_android.apk
+
   release:
     name: GitHub Release
-    needs: build
+    needs: [build, package-linux, package-macos, package-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
