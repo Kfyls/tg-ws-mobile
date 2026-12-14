@@ -18,7 +18,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use bytes::{Bytes, BytesMut};
+use bytes::BytesMut;
+use ctr::cipher::StreamCipher;
 use futures_util::{SinkExt, StreamExt, stream::SplitSink, stream::SplitStream};
 use log;
 use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -141,7 +142,7 @@ pub async fn run_bridge(
     }
 
     // Первый кадр соединения — relay_init (обфускация obfs2 для сервера).
-    ws.send(Message::Binary(Bytes::from(relay_init.to_vec())))
+    ws.send(Message::Binary(relay_init.to_vec()))
         .await
         .context("ws send relay_init")?;
 
@@ -194,7 +195,7 @@ async fn tcp_to_ws(
                         if !acc.is_empty() {
                             let mut tail = acc.split_to(acc.len());
                             ciphers.enc.apply_keystream(&mut tail);
-                            if sink.send(Message::Binary(tail.freeze())).await.is_err() {
+                            if sink.send(Message::Binary(tail.to_vec())).await.is_err() {
                                 return (Up::Err, sink);
                             }
                         }
@@ -216,7 +217,7 @@ async fn tcp_to_ws(
                     // Фрейминг признан непригодным — шлём как есть.
                     let mut f = acc.split_to(acc.len());
                     ciphers.enc.apply_keystream(&mut f);
-                    if sink.send(Message::Binary(f.freeze())).await.is_err() {
+                    if sink.send(Message::Binary(f.to_vec())).await.is_err() {
                         return (Up::Err, sink);
                     }
                     continue;
@@ -230,7 +231,7 @@ async fn tcp_to_ws(
                             if !acc.is_empty() {
                                 let mut f = acc.split_to(acc.len());
                                 ciphers.enc.apply_keystream(&mut f);
-                                if sink.send(Message::Binary(f.freeze())).await.is_err() {
+                                if sink.send(Message::Binary(f.to_vec())).await.is_err() {
                                     return (Up::Err, sink);
                                 }
                             }
@@ -242,7 +243,7 @@ async fn tcp_to_ws(
                             // WS-стек (Bytes — без лишней копии).
                             let mut f = acc.split_to(len);
                             ciphers.enc.apply_keystream(&mut f);
-                            if sink.send(Message::Binary(f.freeze())).await.is_err() {
+                            if sink.send(Message::Binary(f.to_vec())).await.is_err() {
                                 return (Up::Err, sink);
                             }
                         }
@@ -250,7 +251,7 @@ async fn tcp_to_ws(
                 }
             }
             _ = ticker.tick() => {
-                if sink.send(Message::Ping(Bytes::new())).await.is_err() {
+                if sink.send(Message::Ping(Vec::new())).await.is_err() {
                     return (Up::Err, sink);
                 }
             }

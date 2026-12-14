@@ -44,7 +44,8 @@ const RESERVED_STARTS: [&[u8]; 7] = [
 
 pub type AesCtr = ctr::Ctr128BE<Aes256>;
 
-fn aes256_ctr(key: &[u8; 32], iv: &[u8; 16]) -> AesCtr {
+fn aes256_ctr(key: &[u8], iv: &[u8]) -> AesCtr {
+    // Длины гарантированы вызывающей стороной (32 и 16 байт).
     let k = GenericArray::clone_from_slice(key);
     let v = GenericArray::clone_from_slice(iv);
     AesCtr::new(&k, &v)
@@ -108,7 +109,7 @@ pub fn generate_relay_init(proto_tag: [u8; 4], dc_idx: i16) -> [u8; 64] {
         if rnd[0] == RESERVED_FIRST_BYTE {
             continue;
         }
-        if RESERVED_STARTS.iter().any(|s| rnd[..4] == *s) {
+        if RESERVED_STARTS.iter().any(|s| &rnd[..4] == *s) {
             continue;
         }
         if rnd[4..8] == [0u8; 4] {

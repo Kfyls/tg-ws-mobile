@@ -25,7 +25,7 @@ pub async fn run(
 
     let listener = {
         let socket = TcpSocket::new_v4().context("IPv4 socket")?;
-        socket.set_reuse_address(true)?;
+        socket.set_reuseaddr(true)?;
         socket.bind(addr)?;
         socket.listen(1024)?
     };
@@ -87,13 +87,14 @@ async fn handle_client(
         ping_interval: Duration::from_secs(cli.ping_interval_secs),
     };
 
+    let is_media = hs.is_media;
     bridge::run_bridge(
         stream,
         hs,
         secret,
         Route {
             dc,
-            is_media: hs.is_media,
+            is_media,
             is_test,
         },
         cfg,

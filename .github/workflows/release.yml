@@ -29,9 +29,9 @@ jobs:
           # --- Windows ---
           - { target: x86_64-pc-windows-msvc, os: windows-latest, cross: false }
           # --- iOS (runner'ы macOS с Xcode SDK) ---
-          - { target: aarch64-apple-ios,     os: macos-14, cross: false }
-          - { target: aarch64-apple-ios-sim, os: macos-14, cross: false }
-          - { target: x86_64-apple-ios,      os: macos-14, cross: false }
+          - { target: aarch64-apple-ios,     os: macos-latest, cross: false }
+          - { target: aarch64-apple-ios-sim, os: macos-latest, cross: false }
+          - { target: x86_64-apple-ios,      os: macos-latest, cross: false }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
