@@ -54,10 +54,8 @@ git tag v0.2.0 && git push origin v0.2.0
 | `tg-ws-mobile_lnx_amd64` | Linux, «голый» бинарник |
 | `tg-ws-mobile_linux_amd64.deb` | Linux (Debian/Ubuntu), с systemd-юнитом |
 | `tg-ws-mobile_linux_amd64.rpm` | Linux (RHEL/Fedora), с systemd-юнитом |
-| `tg-ws-mobile_macos_universal.dmg` | macOS (universal: arm64 + x86_64) |
 | `tg-ws-mobile_windows_amd64.exe` | Windows 64-bit |
 | `tg-ws-mobile_windows_386.exe` | Windows 32-bit |
-| `tg-ws-mobile_ios_*.tar.gz` | iOS (ядра; см. раздел «iOS») |
 | Source code (zip/tar.gz) | GitHub добавляет автоматически |
 
 ## Android: APK (без Termux)

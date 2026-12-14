@@ -26,9 +26,6 @@ jobs:
           # --- Windows ---
           - { target: x86_64-pc-windows-msvc,   os: windows-latest, cross: false, kind: win64 }
           - { target: i686-pc-windows-msvc,     os: windows-latest, cross: false, kind: win32 }
-          # --- macOS (desktop): два срезa для universal-сборки ---
-          - { target: aarch64-apple-darwin,     os: macos-latest, cross: false, kind: mac }
-          - { target: x86_64-apple-darwin,      os: macos-latest, cross: false, kind: mac }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -66,9 +63,6 @@ jobs:
             lnx)     mv tg-ws-mobile* tg-ws-mobile_lnx_amd64 ;;
             win64)   mv tg-ws-mobile* tg-ws-mobile_windows_amd64.exe ;;
             win32)   mv tg-ws-mobile* tg-ws-mobile_windows_386.exe ;;
-            mac)     mv tg-ws-mobile* "tg-ws-mobile-${{ matrix.target }}" ;;
-            ios)     BIN="tg-ws-mobile-${{ matrix.target }}"; mv tg-ws-mobile* "$BIN";
-                     tar -czf "$BIN.tar.gz" "$BIN" ;;
           esac
 
       - uses: actions/upload-artifact@v4
@@ -135,40 +129,6 @@ jobs:
             *.deb
             *.rpm
 
-  package-macos:
-    name: package macos (universal dmg)
-    needs: build
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: dist-*apple-darwin
-          merge-multiple: true
-          path: dist
-
-      - name: Build universal binary + dmg
-        run: |
-          set -e
-          mkdir -p universal
-          lipo -create \
-            dist/tg-ws-mobile-aarch64-apple-darwin \
-            dist/tg-ws-mobile-x86_64-apple-darwin \
-            -output universal/tg-ws-mobile
-          APP=TGWSProxy.app
-          mkdir -p "$APP/Contents/MacOS"
-          cp universal/tg-ws-mobile "$APP/Contents/MacOS/tg-ws-mobile"
-          cp packaging/Info.plist "$APP/Contents/Info.plist"
-          codesign --force --sign - "$APP"
-          hdiutil create -volname "TG WS Proxy" -srcfolder "$APP" -ov -format UDZO \
-            tg-ws-mobile_macos_universal.dmg
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist-packages-macos
-          path: tg-ws-mobile_macos_universal.dmg
-
   package-android:
     name: package android (APK)
     needs: build
@@ -212,50 +172,9 @@ jobs:
           name: dist-packages-android
           path: tg-ws-mobile_android.apk
 
-  # iOS-сборки вынесены в отдельный job с continue-on-error: транзиентные
-  # отвалы macOS-раннеров больше не блокируют packaging и релиз. Артефакты
-  # iOS попадают в релиз, если джоба прошла; иначе релиз просто без них.
-  build-ios:
-    name: build ${{ matrix.target }} (ios)
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: aarch64-apple-ios,     os: macos-latest }
-          - { target: aarch64-apple-ios-sim, os: macos-latest }
-          - { target: x86_64-apple-ios,      os: macos-latest }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
-
-      - name: Build
-        run: cargo build --release --target ${{ matrix.target }}
-
-      - name: Package
-        run: |
-          set -e
-          mkdir -p dist
-          BIN=tg-ws-mobile-${{ matrix.target }}
-          cp target/${{ matrix.target }}/release/tg-ws-mobile "dist/$BIN"
-          tar -czf "dist/$BIN.tar.gz" -C dist "$BIN"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ matrix.target }}
-          path: dist/*
-
   release:
     name: GitHub Release
-    needs: [package-linux, package-macos, package-android]
+    needs: [package-linux, package-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -268,8 +187,6 @@ jobs:
         run: |
           cd dist
           rm -f tg-ws-mobile-aarch64-linux-android tg-ws-mobile-armv7-linux-androideabi tg-ws-mobile-x86_64-linux-android
-          rm -f tg-ws-mobile-aarch64-apple-darwin tg-ws-mobile-x86_64-apple-darwin
-          rm -f tg-ws-mobile-aarch64-apple-ios tg-ws-mobile-aarch64-apple-ios-sim tg-ws-mobile-x86_64-apple-ios
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
