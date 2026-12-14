@@ -98,7 +98,9 @@ pub async fn run_bridge(
         _ => crypto::PROTO_TAG_SECURE,
     };
     let dc_idx: i16 = if route.is_media {
-        -(route.dc as i16)
+        // wrapping_neg: клиент может прислать dc_idx == i16::MIN, и обычное
+        // отрицание паниковало бы в debug-сборке.
+        (route.dc as i16).wrapping_neg()
     } else {
         route.dc as i16
     };

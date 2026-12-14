@@ -1,6 +1,6 @@
 //! Локальный слушатель: принимает MTProto-клиенты (Telegram) на 127.0.0.1.
 
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,14 +19,21 @@ pub async fn run(
     secret: [u8; 16],
     shutdown: Arc<Notify>,
 ) -> anyhow::Result<()> {
-    let addr: SocketAddr = format!("{}:{}", cli.host, cli.port)
-        .parse()
-        .context("invalid listen address")?;
+    // Резолвим хост как в оригинале (getaddrinfo-семантика): поддержим и IPv4,
+    // и IPv6 (--host ::1).
+    let addrs: Vec<SocketAddr> = (cli.host.as_str(), cli.port)
+        .to_socket_addrs()
+        .context("cannot resolve listen host")?
+        .collect();
+    let first = *addrs.first().context("cannot resolve listen host")?;
 
     let listener = {
-        let socket = TcpSocket::new_v4().context("IPv4 socket")?;
+        let socket = match first {
+            SocketAddr::V4(_) => TcpSocket::new_v4().context("IPv4 socket")?,
+            SocketAddr::V6(_) => TcpSocket::new_v6().context("IPv6 socket")?,
+        };
         socket.set_reuseaddr(true)?;
-        socket.bind(addr)?;
+        socket.bind(first)?;
         socket.listen(1024)?
     };
     log::info!("listening on {}", listener.local_addr()?);

@@ -38,7 +38,9 @@ pub fn dc_ip(dc: u16, is_test: bool) -> Option<&'static str> {
         }
     } else {
         match dc {
-            1 => Some("149.154.167.50"),
+            // DC1 — как в DC_DEFAULT_IPS оригинала ( Flowseal utils.py).
+            // Примечание: в документации Telegram встречается и 149.154.167.50.
+            1 => Some("149.154.175.50"),
             2 => Some("149.154.167.51"),
             3 => Some("149.154.175.100"),
             4 => Some("149.154.167.91"),
