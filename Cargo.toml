@@ -1,0 +1,45 @@
+[package]
+name = "tg-ws-mobile"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+description = "Battery-friendly local MTProto-over-WebSocket proxy for Telegram (Rust port of the Flowseal/tg-ws-proxy protocol core)"
+license = "MIT"
+repository = "https://github.com/Kfyls/tg-ws-mobile"
+
+[dependencies]
+tokio = { version = "1.38", features = [
+    "rt-multi-thread",
+    "net",
+    "io-util",
+    "time",
+    "macros",
+    "signal",
+    "sync",
+] }
+# rustls + bundled Mozilla roots: одинаково работает на Android/iOS/Linux/Windows
+# без системного хранилища сертифициков.
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+
+# MTProto obfuscation crypto: AES-256-CTR + SHA-256 (порт proxy/_aes.py + utils.py)
+aes = "0.8"
+ctr = "0.9"
+sha2 = "0.10"
+generic-array = "0.14"
+rand = "0.8"
+bytes = "1"
+hex = "0.4"
+
+anyhow = "1"
+clap = { version = "4.5", features = ["derive"] }
+log = "0.4"
+env_logger = "0.11"
+
+[profile.release]
+# Оптимизация под мобильные устройства: размер бинарника и минимум CPU-работы.
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

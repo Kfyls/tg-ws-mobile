@@ -1,0 +1,98 @@
+# tg-ws-mobile
+
+Батарею-берущий локальный MTProto-over-WebSocket прокси для Telegram.
+Протокольное ядро — порт [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy)
+на Rust (tokio + tokio-tungstenite + rustls), оптимизированный под смартфоны.
+
+## Как это работает
+
+```
+Telegram (dd-секрет)
+   │ TCP 127.0.0.1:1443, obfs2 init (64 байта)
+   ▼
+server.rs   — парсит handshake, определяет DC / media / test-DC
+   ▼
+bridge.rs   — ре-шифровка AES-256-CTR (ключи клиента <-> ключ relay),
+              нарезка поток -> MTProto-пакеты (splitter.rs),
+              каждый пакет = один бинарный WS-фрейм
+   ▼
+upstream.rs — wss://kws{dc}.web.telegram.org/apiws (rustls, bundled roots)
+```
+
+## Экономия батареи / Doze mode
+
+* **Ноль фоновых таймеров и потоков.** В покое процесс стоит на epoll/kqueue
+  и «засыпает» вместе с телефоном — ни одного wake-up'а.
+* **Keep-alive только в активной сессии** и с настраиваемым интервалом
+  (`--ping-interval-secs`, по умолчанию 60 c).
+* **Read-timeout = 3 × ping_interval.** После Doze-заморозки мёртвый сокет
+  обнаруживается сразу при пробуждении; сессия закрывается, Telegram-клиент
+  мгновенно переподключается — контекст восстанавливается без блокировок.
+* **Worker-потоки ограничены** (по умолчанию ≤ 2).
+* **Zero-copy-путь:** чтение в переиспользуемый `BytesMut`, дешифровка на месте,
+  `split_to`-кадры уходят во WS-стек как `Bytes` без лишних копий.
+
+## Сборка
+
+```bash
+cargo build --release
+```
+
+Кросс-компиляция под все платформы (Android ARM/ARM64/x86/x86-64, Linux,
+Windows, iOS): см. `scripts/build-all.sh` и `.github/workflows/release.yml`.
+Релиз-пайплайн по тегу `v*` собирает всё и публикует в GitHub Releases:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+## Запуск на Android (Termux)
+
+```bash
+# 1. Скачать бинарник
+curl -Lo tg-ws-mobile-aarch64-linux-android.tar.gz \
+  https://github.com/Kfyls/tg-ws-mobile/releases/latest/download/tg-ws-mobile-aarch64-linux-android.tar.gz
+tar -xzf tg-ws-mobile-aarch64-linux-android.tar.gz
+chmod +x tg-ws-mobile-aarch64-linux-android
+mv tg-ws-mobile-aarch64-linux-android ~/.tg-ws-mobile
+
+# 2. Запустить (секрет сгенерируется сам и будет напечатан в логе)
+~/.tg-ws-mobile --host 127.0.0.1 --port 1443
+
+# 3. В Telegram: Настройки -> Данные и память -> Прокси ->
+#    Добавить прокси, вставить ссылку tg://proxy?server=127.0.0.1&port=1443&secret=dd...
+```
+
+### Автозапуск и Doze
+
+* Прокси не требует `termux-wake-lock`: он спит вместе с системой и
+  восстанавливается при пробуждении. Это штатный режим — **не** включайте
+  wake-lock, если цель экономия батареи.
+* Если хотите, чтобы Termux вообще не убивался агрессивными OEM-киллерами:
+  Настройки -> Батарея -> Исключения -> Termux.
+* Автозапуск при включении Termux — через `termux-services` или задачу
+  в Termux:Boot (скрипт `~/.termux/boot/tg-ws.sh`):
+
+```bash
+mkdir -p ~/.termux/boot
+cat > ~/.termux/boot/tg-ws.sh <<'EOF'
+#!/data/data/com.termux/files/usr/bin/sh
+~/.tg-ws-mobile --host 127.0.0.1 --port 1443 --secret ВАШ_СЕКРЕТ >> ~/.tg-ws.log 2>&1 &
+EOF
+chmod +x ~/.termux/boot/tg-ws.sh
+```
+
+## iOS
+
+Бинарники `aarch64-apple-ios` собираются, но iOS не позволяет запускать
+произвольные демоны: для реального использования на iPhone ядро требуется
+обёртка Network Extension (или запуск через TrollStore/jailbreak-окружение).
+На не-dжейлбрейк iPhone используйте прокси на роутере/другом устройстве и
+подключайтесь по Wi-Fi (`--host 0.0.0.0`).
+
+## Ограничения ядра v0.1.0
+
+* FakeTLS/masking (`ee`-секрет) не реализован — используется `dd`-режим.
+* Нет Cloudflare fallback (cfproxy/worker) и прозрачного режима — только
+  прямой WS на kws-эндпоинты Telegram.
+* PROXY protocol v1 не поддерживается.

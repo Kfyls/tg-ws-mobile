@@ -1,0 +1,101 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # --- Android (cross + Docker NDK-образы) ---
+          - { target: aarch64-linux-android,   os: ubuntu-latest,  cross: true }
+          - { target: armv7-linux-androideabi, os: ubuntu-latest,  cross: true }
+          - { target: x86_64-linux-android,    os: ubuntu-latest,  cross: true }
+          - { target: i686-linux-android,      os: ubuntu-latest,  cross: true }
+          # --- Linux ---
+          - { target: x86_64-unknown-linux-gnu,  os: ubuntu-latest, cross: false }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-latest, cross: true }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, cross: true }
+          # --- Windows ---
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, cross: false }
+          # --- iOS (runner'ы macOS с Xcode SDK) ---
+          - { target: aarch64-apple-ios,     os: macos-14, cross: false }
+          - { target: aarch64-apple-ios-sim, os: macos-14, cross: false }
+          - { target: x86_64-apple-ios,      os: macos-14, cross: false }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install cross
+        if: matrix.cross
+        run: cargo install cross --git https://github.com/cross-rs/cross --locked
+
+      - name: Build (native)
+        if: ${{ !matrix.cross }}
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Build (cross)
+        if: matrix.cross
+        run: cross build --release --target ${{ matrix.target }}
+
+      - name: Package (unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p dist
+          BIN=tg-ws-mobile-${{ matrix.target }}
+          cp target/${{ matrix.target }}/release/tg-ws-mobile "dist/$BIN"
+          tar -czf "dist/$BIN.tar.gz" -C dist "$BIN"
+          (cd dist && sha256sum "$BIN.tar.gz" > "$BIN.tar.gz.sha256")
+
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $bin = "tg-ws-mobile-${{ matrix.target }}.exe"
+          Copy-Item "target/${{ matrix.target }}/release/tg-ws-mobile.exe" "dist/$bin"
+          Compress-Archive -Path "dist/$bin" -DestinationPath "dist/$bin.zip"
+          $hash = (Get-FileHash "dist/$bin.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $bin.zip" | Out-File -Encoding ascii "dist/$bin.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+
+  release:
+    name: GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
