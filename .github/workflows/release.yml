@@ -29,10 +29,6 @@ jobs:
           # --- macOS (desktop): два срезa для universal-сборки ---
           - { target: aarch64-apple-darwin,     os: macos-latest, cross: false, kind: mac }
           - { target: x86_64-apple-darwin,      os: macos-latest, cross: false, kind: mac }
-          # --- iOS ---
-          - { target: aarch64-apple-ios,        os: macos-latest, cross: false, kind: ios }
-          - { target: aarch64-apple-ios-sim,    os: macos-latest, cross: false, kind: ios }
-          - { target: x86_64-apple-ios,         os: macos-latest, cross: false, kind: ios }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -216,9 +212,50 @@ jobs:
           name: dist-packages-android
           path: tg-ws-mobile_android.apk
 
+  # iOS-сборки вынесены в отдельный job с continue-on-error: транзиентные
+  # отвалы macOS-раннеров больше не блокируют packaging и релиз. Артефакты
+  # iOS попадают в релиз, если джоба прошла; иначе релиз просто без них.
+  build-ios:
+    name: build ${{ matrix.target }} (ios)
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-ios,     os: macos-latest }
+          - { target: aarch64-apple-ios-sim, os: macos-latest }
+          - { target: x86_64-apple-ios,      os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package
+        run: |
+          set -e
+          mkdir -p dist
+          BIN=tg-ws-mobile-${{ matrix.target }}
+          cp target/${{ matrix.target }}/release/tg-ws-mobile "dist/$BIN"
+          tar -czf "dist/$BIN.tar.gz" -C dist "$BIN"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+
   release:
     name: GitHub Release
-    needs: [build, package-linux, package-macos, package-android]
+    needs: [package-linux, package-macos, package-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
