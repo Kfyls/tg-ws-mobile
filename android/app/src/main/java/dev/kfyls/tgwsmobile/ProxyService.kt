@@ -60,12 +60,20 @@ class ProxyService : Service() {
             }
             bin.setExecutable(true, false)
 
-            // 2. Запускаем прокси на локальном порту.
-            val pb = ProcessBuilder(
+            // 2. Запускаем прокси на локальном порту (+ CF Worker fallback,
+            //    если пользователь указал домен).
+            val args = mutableListOf(
                 bin.absolutePath,
                 "--host", HOST,
                 "--port", PORT.toString(),
             )
+            val worker = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString("worker", null)
+            if (!worker.isNullOrBlank()) {
+                args.add("--cf-worker")
+                args.add(worker)
+            }
+            val pb = ProcessBuilder(args)
             pb.redirectErrorStream(true)
             process = pb.start()
             running = true

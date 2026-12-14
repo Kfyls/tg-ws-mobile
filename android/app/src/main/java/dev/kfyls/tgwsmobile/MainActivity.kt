@@ -5,12 +5,14 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
 
     private lateinit var statusView: TextView
+    private lateinit var workerEdit: EditText
 
     private val initialText =
         "Прокси не запущен.\n\n" +
@@ -40,6 +42,7 @@ class MainActivity : Activity() {
         val startButton = Button(this).apply {
             text = "Запустить"
             setOnClickListener {
+                saveWorker()
                 val intent = Intent(this@MainActivity, ProxyService::class.java)
                     .setAction(ProxyService.ACTION_START)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -59,11 +62,29 @@ class MainActivity : Activity() {
             }
         }
 
+        // Поле для домена CF Worker (fallback на заблокированных сетях).
+        workerEdit = EditText(this).apply {
+            hint = "CF Worker домен (необязательно)"
+            setText(
+                getSharedPreferences(ProxyService.PREFS, MODE_PRIVATE)
+                    .getString("worker", "")
+            )
+        }
+
         root.addView(title)
         root.addView(statusView)
         root.addView(startButton)
         root.addView(stopButton)
+        root.addView(workerEdit)
         setContentView(root)
+    }
+
+    /** Сохраняет домен Worker'а перед запуском сервиса. */
+    fun saveWorker() {
+        getSharedPreferences(ProxyService.PREFS, MODE_PRIVATE)
+            .edit()
+            .putString("worker", workerEdit.text.toString().trim())
+            .apply()
     }
 
     override fun onResume() {
