@@ -182,7 +182,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: dist-*linux-android
+          pattern: dist-*android*
           merge-multiple: true
           path: dist
 
