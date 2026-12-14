@@ -39,6 +39,11 @@ pub struct Cli {
     #[arg(long)]
     pub force_test_dc: bool,
 
+    /// Домены Cloudflare Workers для fallback (через запятую).
+    /// Worker релеит WS<->TCP к IP дата-центра; см. worker/cf-worker.js.
+    #[arg(long, value_delimiter = ',')]
+    pub cf_worker: Vec<String>,
+
     /// Подробенный лог.
     #[arg(short, long)]
     pub verbose: bool,

@@ -38,9 +38,11 @@ pub struct Route {
     pub is_test: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct BridgeCfg {
     pub ping_interval: Duration,
+    /// Домены CF Workers для fallback (пусто = выключено).
+    pub cf_workers: Vec<String>,
 }
 
 impl BridgeCfg {
@@ -130,6 +132,26 @@ pub async fn run_bridge(
             }
         }
     }
+    // Fallback: CF Worker (релеит WS<->TCP к IP дата-центра со стороны
+    // Cloudflare). Включается --cf-worker; имеет смысл на сетях, где прямые
+    // kws-эндпоинты и TCP до DC заблокированы, а workers.dev проходит.
+    if ws.is_none() && !cfg.cf_workers.is_empty() {
+        log::info!(
+            "DC{}: direct upstream unreachable, trying CF worker fallback",
+            route.dc
+        );
+        for url in upstream::cf_worker_urls(&cfg.cf_workers, route.dc, route.is_test) {
+            match upstream::connect_ws(&url).await {
+                Ok(s) => {
+                    log::info!("DC{}: CF worker fallback connected via {}", route.dc, url);
+                    ws = Some(s);
+                    break;
+                }
+                Err(e) => log::debug!("cf worker {} failed: {:#}", url, e),
+            }
+        }
+    }
+
     let mut ws = ws.with_context(|| {
         format!(
             "no upstream WS endpoint reachable for DC{}{}",

@@ -43,18 +43,21 @@ $plain[56]=0xEF; $plain[57]=0xEF; $plain[58]=0xEF; $plain[59]=0xEF
 $plain[60]=0x02; $plain[61]=0x00
 
 # AES-256-CTR(BE) поверх ECB: keystream = E(iv), E(iv+1), ...
+# В obfs2 prekey/iv идут в открытом виде, шифруется только хвост [56..64].
 $aes = [System.Security.Cryptography.Aes]::Create()
 $aes.Mode = [System.Security.Cryptography.CipherMode]::ECB
 $aes.Padding = [System.Security.Cryptography.PaddingMode]::None
 $aes.Key = $decKey
 $enc = $aes.CreateEncryptor()
 $counter = [byte[]]$iv.Clone()
-$cipher = New-Object byte[] 64
+$ks = New-Object byte[] 64
 for($blk=0; $blk -lt 4; $blk++){
-    $ks = $enc.TransformFinalBlock($counter, 0, 16)
-    for($j=0;$j -lt 16;$j++){ $cipher[$blk*16+$j] = $plain[$blk*16+$j] -bxor $ks[$j] }
+    $block = $enc.TransformFinalBlock($counter, 0, 16)
+    [Array]::Copy($block, 0, $ks, $blk*16, 16)
     for($i=15;$i -ge 0;$i--){ $v=$counter[$i]+1; if($v -gt 255){$v=0}; $counter[$i]=$v; if($counter[$i] -ne 0){break} }
 }
+$cipher = [byte[]]$plain.Clone()
+for($i=56; $i -lt 64; $i++){ $cipher[$i] = $plain[$i] -bxor $ks[$i] }
 
 $client = New-Object System.Net.Sockets.TcpClient("127.0.0.1", 1444)
 $stream = $client.GetStream()

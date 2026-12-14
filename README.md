@@ -123,9 +123,25 @@ chmod +x ~/.termux/boot/tg-ws.sh
 На не-dжейлбрейк iPhone используйте прокси на роутере/другом устройстве и
 подключайтесь по Wi-Fi (`--host 0.0.0.0`).
 
+## CF Worker fallback (`--cf-worker`)
+
+На сетях, где и прямые `kws*.web.telegram.org`, и TCP до IP дата-центров
+заблокированы, ядро умеет ходить через ваш собственный Cloudflare Worker:
+он релеит `WS<->TCP` к IP дата-центра со стороны Cloudflare (у CF блокировок
+Telegram нет). Это бесплатно и не требует своего домена.
+
+1. Разверните Worker из [`worker/cf-worker.js`](worker/cf-worker.js):
+   Cloudflare dash → Workers & Pages → Create → вставить код → Deploy.
+2. Запустите прокси с доменом Worker'а (можно несколько через запятую):
+   `tg-ws-mobile --cf-worker my-worker.my-name.workers.dev`
+3. На телефоне (если workers.dev режется DPI) добавьте `workers.dev`
+   в любые DPI-обход средства, которые у вас есть.
+
+Fallback включается автоматически, когда прямые upstream'ы недоступны.
+
 ## Ограничения ядра
 
 * FakeTLS/masking (`ee`-секрет) не реализован — используется `dd`-режим.
-* Нет Cloudflare fallback (cfproxy/worker) и прозрачного режима — только
-  прямой WS на kws-эндпоинты Telegram.
+* Нет прозрачного режима и авто-списка cfproxy-доменов; CF Worker fallback
+  есть (`--cf-worker`, см. выше), ee-маскировка (FakeTLS) не реализована.
 * PROXY protocol v1 не поддерживается.

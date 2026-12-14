@@ -85,6 +85,7 @@ async fn handle_client(
 
     let cfg = BridgeCfg {
         ping_interval: Duration::from_secs(cli.ping_interval_secs),
+        cf_workers: cli.cf_worker.clone(),
     };
 
     let is_media = hs.is_media;
