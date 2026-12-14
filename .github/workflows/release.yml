@@ -227,6 +227,13 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - name: Prune raw binaries (release keeps packaged assets only)
+        run: |
+          cd dist
+          rm -f tg-ws-mobile-aarch64-linux-android tg-ws-mobile-armv7-linux-androideabi tg-ws-mobile-x86_64-linux-android
+          rm -f tg-ws-mobile-aarch64-apple-darwin tg-ws-mobile-x86_64-apple-darwin
+          rm -f tg-ws-mobile-aarch64-apple-ios tg-ws-mobile-aarch64-apple-ios-sim tg-ws-mobile-x86_64-apple-ios
+
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:

@@ -79,13 +79,15 @@ debug-ключ CI; для раздачи через сторонние стор�
 
 ## Запуск на Android (Termux, альтернатива APK)
 
+Бинарники лежат прямо внутри APK (это обычный zip), поэтому отдельно их
+выкладывать не нужно — Termux-версия извлекается из того же релизного файла:
+
 ```bash
-# 1. Скачать бинарник
-curl -Lo tg-ws-mobile-aarch64-linux-android.tar.gz \
-  https://github.com/Kfyls/tg-ws-mobile/releases/latest/download/tg-ws-mobile-aarch64-linux-android.tar.gz
-tar -xzf tg-ws-mobile-aarch64-linux-android.tar.gz
-chmod +x tg-ws-mobile-aarch64-linux-android
-mv tg-ws-mobile-aarch64-linux-android ~/.tg-ws-mobile
+# 1. Скачать APK и достать бинарник своей архитектуры
+curl -Lo tg-ws-mobile.apk \
+  https://github.com/Kfyls/tg-ws-mobile/releases/latest/download/tg-ws-mobile_android.apk
+unzip -p tg-ws-mobile.apk assets/arm64-v8a/tg-ws-mobile > ~/.tg-ws-mobile
+chmod +x ~/.tg-ws-mobile
 
 # 2. Запустить (секрет сгенерируется сам и будет напечатан в логе)
 ~/.tg-ws-mobile --host 127.0.0.1 --port 1443
