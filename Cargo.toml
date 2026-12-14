@@ -1,6 +1,6 @@
 [package]
 name = "tg-ws-mobile"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 rust-version = "1.77"
 description = "Battery-friendly local MTProto-over-WebSocket proxy for Telegram (Rust port of the Flowseal/tg-ws-proxy protocol core)"
@@ -20,6 +20,15 @@ tokio = { version = "1.38", features = [
 # rustls + bundled Mozilla roots: одинаково работает на Android/iOS/Linux/Windows
 # без системного хранилища сертифициков.
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+# Явный крипто-провайдер ring: без него rustls на Android паникует
+# «Could not automatically determine the process-level CryptoProvider»
+# при первом же TLS-соединении (проверено на телефоне).
+rustls = { version = "0.23", default-features = false, features = [
+    "ring",
+    "std",
+    "tls12",
+    "logging",
+] }
 futures-util = "0.3"
 
 # MTProto obfuscation crypto: AES-256-CTR + SHA-256 (порт proxy/_aes.py + utils.py)
